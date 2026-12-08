@@ -1,0 +1,30 @@
+# Doorbell Recorder without Home Assistant (any always-on Linux box, NAS or Raspberry Pi).
+#   docker compose up -d --build
+# Then open http://<this-machine's-IP>:8099 on a phone and sign in to Ring once.
+services:
+  doorbell-recorder:
+    build: ./doorbell_recorder
+    container_name: doorbell-recorder
+    restart: unless-stopped
+    init: true
+    # Lets a recording in progress finish and be saved when stopping or updating.
+    stop_grace_period: 30s
+    ports:
+      - "8099:8099"
+    environment:
+      TZ: Europe/London
+      RECORDINGS_DIR: /recordings
+      # Settings: the same as the Home Assistant app's options, in capitals.
+      PAGE_PIN: ""             # recommended: a PIN for the phone page, e.g. "482916"
+      RECORD_MOTION: "true"
+      MOTION_CLIP_SECONDS: "45"
+      DING_CLIP_SECONDS: "90"
+      MAX_CLIP_SECONDS: "300"
+      RECORD_AUDIO: "true"
+      RETENTION_DAYS: "30"
+      MAX_STORAGE_GB: "20"
+      MIN_FREE_GB: "2"         # always leave this much disk free
+      # ALLOWED_HOSTS: "doorbell.example.co.uk"   # only if you open the page by a custom domain name
+    volumes:
+      - ./data:/data              # Ring sign-in token: keep this folder private
+      - ./recordings:/recordings  # the videos

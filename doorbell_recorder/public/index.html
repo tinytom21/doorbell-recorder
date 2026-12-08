@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f2ee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1012" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <title>Doorbell</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="top-row">
+        <div class="heading">
+          <h1 id="title">Doorbell</h1>
+          <p id="statusLine" class="status-line" aria-live="polite"><span class="dot"></span><span class="status-text">Loading…</span></p>
+        </div>
+        <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings and status"></button>
+      </div>
+      <div id="banners"></div>
+      <nav class="filters" aria-label="Show">
+        <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="chip" data-filter="ding" aria-pressed="false">Doorbell</button>
+        <button type="button" class="chip" data-filter="motion" aria-pressed="false">Motion</button>
+        <button type="button" class="chip" data-filter="starred" aria-pressed="false">Kept</button>
+      </nav>
+    </header>
+    <main id="list" aria-live="polite"></main>
+    <div id="sentinel" class="sentinel" aria-hidden="true"></div>
+  </div>
+
+  <section id="viewer" class="viewer" hidden aria-modal="true" role="dialog" aria-labelledby="viewerTitle"></section>
+  <section id="sheet" class="sheet-backdrop" hidden></section>
+  <section id="login" class="login" hidden></section>
+  <section id="pin" class="login" hidden></section>
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+configuration:
+  ring_refresh_token:
+    name: Ring refresh token (optional)
+    description: >-
+      Only needed if you'd rather not sign in on the history page. Paste a token
+      made with `npx -p ring-client-api ring-auth-cli`. Leave empty to sign in on the page.
+  record_motion:
+    name: Record motion
+    description: Save a video when the doorbell detects motion, not just when it's pressed.
+  motion_clip_seconds:
+    name: Motion video length (seconds)
+    description: How long to record after motion. Recording carries on if more motion or a press follows.
+  ding_clip_seconds:
+    name: Doorbell press video length (seconds)
+    description: How long to record after someone presses the doorbell.
+  max_clip_seconds:
+    name: Longest single video (seconds)
+    description: A busy doorstep can keep a recording going. This caps one video's length.
+  record_audio:
+    name: Record sound
+    description: >-
+      Save sound with the video. In the UK, recording conversations beyond your own property
+      needs extra care (see the documentation).
+  retention_days:
+    name: Keep videos for (days)
+    description: Older videos are deleted automatically, except ones marked Keep on the history page.
+  max_storage_gb:
+    name: Storage limit (GB)
+    description: When videos use more than this, the oldest are deleted first (never ones marked Keep).
+  page_pin:
+    name: History page PIN (recommended)
+    description: >-
+      Ask for this PIN before showing videos on the phone page (port 8099). Each phone only needs
+      it once. Leave empty to let anyone on your home network see the videos.
+  cameras:
+    name: Cameras to record
+    description: Names of the Ring cameras to record, exactly as in the Ring app. Leave empty to record all of them.
+  debug:
+    name: Detailed logging
+    description: Write extra detail to the Log tab, for troubleshooting.
+network:
+  8099/tcp: History page for phones (e.g. http://homeassistant.local:8099). Not needed for the Home Assistant sidebar.

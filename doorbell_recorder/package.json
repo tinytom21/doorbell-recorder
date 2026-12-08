@@ -1,0 +1,26 @@
+{
+  "name": "doorbell-recorder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Saves every Ring doorbell press and motion event as a video on your own hardware, with a simple phone-friendly history page.",
+  "type": "module",
+  "main": "src/main.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "demo": "DEMO=1 DATA_DIR=./.demo-data node src/main.js",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\"",
+    "check": "tsc -p jsconfig.json"
+  },
+  "dependencies": {
+    "ring-client-api": "14.3.0",
+    "rxjs": "^7.8.2",
+    "werift": "0.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

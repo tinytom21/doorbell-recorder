@@ -1,0 +1,11 @@
+node_modules
+.demo-data
+test
+*.md
+jsconfig.json
+config.yaml
+translations
+icon.png
+logo.png
+Dockerfile
+.dockerignore

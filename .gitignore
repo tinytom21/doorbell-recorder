@@ -1,0 +1,5 @@
+node_modules/
+.demo-data/
+# Docker Compose folders: the Ring sign-in token and the videos
+/data/
+/recordings/
