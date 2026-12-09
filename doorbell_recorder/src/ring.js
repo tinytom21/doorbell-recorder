@@ -7,6 +7,7 @@ import { EventEmitter } from 'node:events';
 import { RingApi } from 'ring-client-api';
 import { RingRestClient } from 'ring-client-api/rest-client';
 import { log, errMsg } from './log.js';
+import { installPushDecryptFix } from './push-decrypt-fix.js';
 
 /** Name this recorder shows under Control Center > Authorized Client Devices in the Ring app. */
 export const CONTROL_CENTER_NAME = 'Doorbell Recorder';
@@ -145,6 +146,7 @@ export class RingConnection extends EventEmitter {
   async connect(token) {
     clearTimeout(this.retryTimer);
     this.setState('connecting', 'Connecting to Ring…');
+    installPushDecryptFix();
     const api = new RingApi({
       refreshToken: token,
       controlCenterDisplayName: CONTROL_CENTER_NAME,
