@@ -363,7 +363,8 @@ class Clip {
     const { stats } = result;
     log.debug(
       `${camera.name}: video packets ${stats.packets}, out of order ${stats.reordered}, ` +
-        `lost ${stats.lost}, too late ${stats.late}, fresh pictures asked for ${stats.keyframeRequests}`,
+        `lost ${stats.lost}, too late ${stats.late}, stray ${stats.strays ?? 0}, ` +
+        `numbering restarts ${stats.restarts ?? 0}, fresh pictures asked for ${stats.keyframeRequests}`,
     );
     if (writer.gotVideo) {
       this.meta.stream = stats;

@@ -15,14 +15,21 @@ import dgram from 'node:dgram';
 import { spawn, spawnSync } from 'node:child_process';
 import { Subject } from 'rxjs';
 import { RtpPacket } from 'werift';
-import { RtpRecorder, ReorderBuffer } from '../src/rtp-recorder.js';
+import { RtpRecorder, ReorderBuffer, seqDiff } from '../src/rtp-recorder.js';
 import { probe } from '../src/media.js';
 import { ffmpegProcessesFor } from './helpers.js';
 
 const sleep = (/** @type {number} */ ms) => new Promise((r) => setTimeout(r, ms));
 
-/** @param {number} seq */
-const fakePacket = (seq) => ({ header: { sequenceNumber: seq, payloadType: 96 }, payload: Buffer.alloc(0), serialize: () => Buffer.alloc(0) });
+/**
+ * @param {number} seq
+ * @param {number} [ssrc]
+ */
+const fakePacket = (seq, ssrc = 1) => ({
+  header: { sequenceNumber: seq, payloadType: 96, ssrc, timestamp: 0 },
+  payload: Buffer.alloc(0),
+  serialize: () => Buffer.alloc(0),
+});
 
 /** @param {number} waitMs */
 function reorderer(waitMs) {
@@ -30,9 +37,28 @@ function reorderer(waitMs) {
   const out = [];
   /** @type {number[]} */
   const losses = [];
-  const rb = new ReorderBuffer({ waitMs, onPacket: (p) => out.push(p.header.sequenceNumber), onLoss: (n) => losses.push(n) });
-  return { rb, out, losses, push: (/** @type {number[]} */ ...seqs) => seqs.forEach((s) => rb.push(fakePacket(s))) };
+  /** @type {number[][]} */
+  const restarts = [];
+  const rb = new ReorderBuffer({
+    waitMs,
+    onPacket: (p) => out.push(p.header.sequenceNumber),
+    onLoss: (n) => losses.push(n),
+    onRestart: (from, to) => restarts.push([from, to]),
+  });
+  return {
+    rb,
+    out,
+    losses,
+    restarts,
+    push: (/** @type {number[]} */ ...seqs) => seqs.forEach((s) => rb.push(fakePacket(s))),
+    /** Packets as if they arrive `ms` from now, 5 ms apart. */
+    pushAt: (/** @type {number} */ ms, /** @type {number[]} */ ...seqs) =>
+      seqs.forEach((s, i) => rb.push(fakePacket(s), Date.now() + ms + i * 5)),
+  };
 }
+
+/** @param {number} from @param {number} to */
+const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 test('packets come out in order, and a copy that arrives in time fills its gap', () => {
   const { rb, out, push } = reorderer(200);
@@ -67,12 +93,69 @@ test('sequence numbers wrap around at 65535', () => {
   assert.equal(rb.stats.lost, 0);
 });
 
-test('a big jump in numbering is a restart, not a loss', () => {
-  const { rb, out, losses, push } = reorderer(200);
-  push(100, 101, 40000, 40001, 10, 11);
-  assert.deepEqual(out, [100, 101, 40000, 40001, 10, 11]);
+test('a scatter of packets with unrelated numbers is dropped, not taken for a restart or a loss', async () => {
+  // As Ring sent just after a doorbell press. 2500 is ahead of the stream, but
+  // too far to be a gap on its own.
+  const { rb, out, losses, restarts, push } = reorderer(80);
+  push(1, 2, 3, 40000, 4, 900, 5, 20000, 6, 61000, 7, 2500, 8, 33333, 9, 10);
+  await sleep(150);
+  push(11);
+  assert.deepEqual(out, range(1, 11));
+  assert.equal(rb.stats.strays, 6);
   assert.equal(rb.stats.lost, 0);
   assert.deepEqual(losses, []);
+  assert.deepEqual(restarts, []);
+});
+
+test('when Ring restarts its numbering, the new one is followed from its first packet once the old one stops', () => {
+  const { rb, out, restarts, pushAt } = reorderer(200);
+  pushAt(0, ...range(100, 105));
+  pushAt(30, ...range(7000, 7003));
+  assert.deepEqual(out, range(100, 105), 'not yet: the old numbering may still be going');
+  pushAt(400, 7004);
+  assert.deepEqual(out, [...range(100, 105), ...range(7000, 7004)]);
+  assert.deepEqual(restarts, [[106, 7000]]);
+  // Late packets from the old numbering don't switch it back.
+  pushAt(420, 106, 107, 108);
+  pushAt(440, 7005);
+  assert.deepEqual(out, [...range(100, 105), ...range(7000, 7005)]);
+  assert.equal(rb.stats.restarts, 1);
+  assert.equal(rb.stats.strays, 3);
+  assert.equal(rb.stats.lost, 0);
+});
+
+test('a long run of lost packets is still a loss, once a few packets after it confirm it', async () => {
+  const { rb, out, losses, restarts, push } = reorderer(80);
+  push(1, 2, 3, 4, 5, 200);
+  assert.deepEqual(out, range(1, 5), 'one packet that far ahead is not trusted alone');
+  push(201, 202);
+  await sleep(150);
+  assert.deepEqual(out, [...range(1, 5), 200, 201, 202]);
+  assert.deepEqual(losses, [194]);
+  assert.equal(rb.stats.lost, 194);
+  assert.equal(rb.stats.strays, 0);
+  assert.deepEqual(restarts, []);
+});
+
+test('a lone packet far ahead does not make the stream give up on what comes before it', async () => {
+  const { rb, out, losses, push } = reorderer(80);
+  push(1, 2, 3, 1000, 4, 5);
+  await sleep(150);
+  push(6, 7);
+  assert.deepEqual(out, range(1, 7));
+  assert.equal(rb.stats.lost, 0);
+  assert.deepEqual(losses, []);
+  assert.equal(rb.stats.strays, 1);
+});
+
+test('packets from another source are kept apart', () => {
+  const { rb, out, push } = reorderer(200);
+  push(1, 2, 3);
+  rb.push(fakePacket(4, 99));
+  rb.push(fakePacket(5, 99));
+  push(4, 5);
+  assert.deepEqual(out, range(1, 5));
+  assert.equal(rb.stats.strays, 2);
 });
 
 test('flush hands on everything still waiting, in order', () => {
@@ -211,4 +294,71 @@ test('a packet lost for good gets a fresh full picture asked for at once', async
   assert.equal(r.stats.keyframeRequests, 1, 'asked for a fresh picture after the loss');
   assert.equal(r.keyframeRequests, 2, 'the usual request at the start, plus one after the loss');
   assert.ok(r.info.duration && r.info.duration > 3.5, `duration ${r.info.duration}`);
+});
+
+/**
+ * What Ring sent just after a doorbell press: part-way through, the packet
+ * numbering restarts (at a frame boundary), and a scatter of packets with
+ * unrelated numbers and garbage contents arrives over the first two seconds.
+ * Also two late packets from before the restart.
+ * @param {Captured[]} packets
+ * @param {{ clockJump?: number, newSource?: boolean }} [opts]
+ */
+function withStraysAndRestart(packets, { clockJump = 0, newSource = false } = {}) {
+  let seed = 12345;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000;
+  const video = videoOnly(packets);
+  let cut = Math.floor(video.length / 3);
+  while (!(video[cut - 1].buf[1] & 0x80)) cut++;
+  const cutAt = video[cut].t;
+  const jump = 20000;
+  /** @type {Captured[]} */
+  const out = packets.filter((p) => p.kind === 'audio');
+  video.forEach((p, i) => {
+    const buf = Buffer.from(p.buf);
+    if (i >= cut) {
+      buf.writeUInt16BE((buf.readUInt16BE(2) + jump) & 0xffff, 2);
+      buf.writeUInt32BE((buf.readUInt32BE(4) + clockJump) >>> 0, 4);
+      if (newSource) buf.writeUInt32BE(3333, 8);
+    }
+    out.push({ ...p, buf });
+  });
+  out.push({ ...video[cut - 5], t: cutAt + 100 }, { ...video[cut - 4], t: cutAt + 600 });
+  // Strays: numbers well away from both numberings, contents random.
+  const base = video[0].buf.readUInt16BE(2);
+  const clear = (/** @type {number} */ seq, /** @type {number} */ from) => {
+    const d = seqDiff(seq, from & 0xffff);
+    return d < -200 || d > video.length + 200;
+  };
+  for (let k = 0; k < 40; k++) {
+    const buf = Buffer.from(video[Math.floor(random() * video.length)].buf);
+    let seq;
+    do seq = Math.floor(random() * 65536);
+    while (!clear(seq, base) || !clear(seq, base + jump));
+    buf.writeUInt16BE(seq, 2);
+    for (let b = 12; b < buf.length; b++) buf[b] = Math.floor(random() * 256);
+    out.push({ kind: 'video', t: Math.floor(random() * 2000), buf });
+  }
+  return out;
+}
+
+test('stray packets and a restart in the numbering, as after a doorbell press, leave the picture intact', async () => {
+  const r = await replay(withStraysAndRestart(stream));
+  assert.deepEqual(r.decodeErrors, [], 'the video decodes cleanly');
+  assert.doesNotMatch(r.stderr, /bad cseq|non-existing PPS/, 'ffmpeg saw nothing out of line');
+  assert.equal(r.stats.restarts, 1);
+  assert.equal(r.stats.lost, 0);
+  // A few strays land just behind the stream and are dropped as duplicates instead.
+  assert.ok((r.stats.strays ?? 0) >= 30, `strays ${r.stats.strays}`);
+  assert.ok(r.info.duration && r.info.duration > 3.5 && r.info.duration < 4.6, `duration ${r.info.duration}`);
+  assert.ok(r.info.hasAudio, 'audio kept');
+});
+
+test('a restart from a new source with its clock jumped keeps the timing right', async () => {
+  const r = await replay(withStraysAndRestart(stream, { clockJump: 123_456_789, newSource: true }));
+  assert.deepEqual(r.decodeErrors, [], 'the video decodes cleanly');
+  assert.doesNotMatch(r.stderr, /bad cseq|non-existing PPS/, 'ffmpeg saw nothing out of line');
+  assert.equal(r.stats.restarts, 1);
+  assert.equal(r.stats.lost, 0);
+  assert.ok(r.info.duration && r.info.duration > 3.5 && r.info.duration < 4.6, `duration ${r.info.duration}`);
 });

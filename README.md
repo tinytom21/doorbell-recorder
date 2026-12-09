@@ -164,5 +164,5 @@ Or with Docker: add `DEMO: "1"` to the environment in `docker-compose.yml`.
   - `store.js`: event history and clean-up.
   - `web.js`: the page's server, with its PIN and protections.
 - `doorbell_recorder/public/`: the phone page (plain HTML, CSS and JavaScript, no build step).
-- `npm test` runs 39 tests in about two minutes: real recordings through Ring's streaming code, packets arriving late, out of order or not at all, Ring alerts in the newer message format, crash recovery, clean-up, the web server and the PIN. `npm run check` type-checks the code.
+- `npm test` runs 45 tests in about two minutes: real recordings through Ring's streaming code, packets arriving late, out of order, not at all or with stray numbering, Ring alerts in the newer message format, crash recovery, clean-up, the web server and the PIN. `npm run check` type-checks the code.
 - Each event is saved as `<date>/<time>-<camera>.mp4` with a `.jpg` thumbnail and a `.json` file describing it. The recording is written as MPEG-TS first, so a power cut loses at most the last second, then converted to MP4 when it finishes. Anything interrupted is finished off at the next start.
