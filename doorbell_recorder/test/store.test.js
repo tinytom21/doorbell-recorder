@@ -42,6 +42,7 @@ async function addEvent(store, { ageMs = 0, at, sizeMb = 1, kind = 'motion', sta
     markers: [{ kind, at: eventAt, receivedAt: eventAt + 1000, dingId: String(eventAt), detection: null }],
     status,
     requestedAt: eventAt + 1000,
+    firstPacketAt: done ? eventAt + 2700 : null,
     firstFrameAt: done ? eventAt + 3000 : null,
     endedAt: done ? eventAt + 48_000 : null,
     duration: done ? 45 : null,
@@ -53,6 +54,7 @@ async function addEvent(store, { ageMs = 0, at, sizeMb = 1, kind = 'motion', sta
     hasAudio: done ? true : null,
     starred,
     error: status === 'failed' ? 'No video was received from the camera' : null,
+    stream: done ? { packets: 9000, reordered: 12, lost: 0, late: 0, keyframeRequests: 0 } : null,
   };
   await store.save(meta);
   return meta;

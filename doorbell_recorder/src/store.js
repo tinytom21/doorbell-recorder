@@ -29,7 +29,8 @@ export const ID_RE = /^\d{8}-\d{6}-[a-z0-9-]{1,40}$/;
  * @property {Marker[]} markers
  * @property {'recording' | 'processing' | 'complete' | 'failed'} status
  * @property {number | null} requestedAt    When we asked Ring for video.
- * @property {number | null} firstFrameAt   When video started arriving.
+ * @property {number | null} [firstPacketAt] When the first video packet arrived.
+ * @property {number | null} firstFrameAt   When the first full picture arrived (where the video starts).
  * @property {number | null} endedAt
  * @property {number | null} duration       Seconds of video saved.
  * @property {number} size                  Bytes on disk (video + thumbnail).
@@ -40,6 +41,7 @@ export const ID_RE = /^\d{8}-\d{6}-[a-z0-9-]{1,40}$/;
  * @property {boolean | null} hasAudio
  * @property {boolean} starred              Kept: never deleted automatically.
  * @property {string | null} error
+ * @property {import('./rtp-recorder.js').StreamStats | null} [stream]  How the video's packets arrived from Ring.
  */
 
 /**
@@ -57,6 +59,7 @@ function normalize(m) {
     markers: Array.isArray(m.markers) ? m.markers : [],
     status: ['recording', 'processing', 'complete', 'failed'].includes(m.status) ? m.status : 'failed',
     requestedAt: m.requestedAt ?? null,
+    firstPacketAt: m.firstPacketAt ?? null,
     firstFrameAt: m.firstFrameAt ?? null,
     endedAt: m.endedAt ?? null,
     duration: m.duration ?? null,
@@ -68,6 +71,7 @@ function normalize(m) {
     hasAudio: m.hasAudio ?? null,
     starred: Boolean(m.starred),
     error: m.error ?? null,
+    stream: m.stream && typeof m.stream === 'object' ? m.stream : null,
   };
 }
 

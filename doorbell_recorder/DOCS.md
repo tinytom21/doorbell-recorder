@@ -51,9 +51,10 @@ The videos are in `/media/doorbell/<date>/`, which is also **Media → My media 
 
 ## Good to know
 
-- **Each video starts a few seconds after the event.** Recording starts when Ring's alert arrives and live view connects. The page shows the delay for each video.
+- **Each video starts a few seconds after the event.** Recording starts when Ring's alert arrives and live view connects. The page shows the delay for each video, and the **Log** tab shows where the time went.
 - **It uses Ring's unofficial API** (the ring-client-api library), so a change at Ring could break it until the library is updated.
 - **Nothing recording?** Check the **Log** tab for "doorbell pressed" or "motion detected" lines.
   - If those lines don't appear, Ring's alerts aren't arriving. Check motion alerts are on, and that outgoing port 5228 isn't blocked.
   - If they appear followed by errors, live view is probably blocked. The page shows a banner when that's the cause.
+- **The picture breaks up into blocks for a moment?** Check the **Log** tab for a line saying video packets never arrived from Ring. Part of the video went missing on its way from the doorbell, usually because of weak Wi-Fi at the door. Ring's app shows the signal strength under **Device Health**.
 - **The page says "Not signed in to Ring"**: open the page and sign in again.

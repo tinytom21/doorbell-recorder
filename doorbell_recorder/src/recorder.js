@@ -206,6 +206,7 @@ class Clip {
       markers: [marker],
       status: 'recording',
       requestedAt: null,
+      firstPacketAt: null,
       firstFrameAt: null,
       endedAt: null,
       duration: null,
@@ -217,6 +218,7 @@ class Clip {
       hasAudio: null,
       starred: false,
       error: null,
+      stream: null,
     };
     /** @type {'starting' | 'recording' | 'finishing'} */
     this.state = 'starting';
@@ -260,13 +262,23 @@ class Clip {
     this.rec.store.save(this.meta).catch(() => {});
   }
 
-  /** @param {number} now */
-  onFirstVideo(now) {
+  /**
+   * @param {number} now            When the first full picture (keyframe) arrived.
+   * @param {number} firstPacketAt  When the first video packet arrived.
+   */
+  onFirstVideo(now, firstPacketAt) {
+    this.meta.firstPacketAt = firstPacketAt;
     this.meta.firstFrameAt = now;
     this.state = 'recording';
     for (const m of this.meta.markers) this.extend(now, m.kind);
+    // Where the time went, so a slow start can be traced: Ring's alert reaching
+    // us, then the live view starting, then the first full picture.
+    const requested = this.meta.requestedAt ?? firstPacketAt;
+    const s = (/** @type {number} */ ms) => `${(Math.max(0, ms) / 1000).toFixed(1)}s`;
     log.info(
-      `${this.rec.camera.name}: recording (video started ${((now - this.meta.eventAt) / 1000).toFixed(1)}s after the event)`,
+      `${this.rec.camera.name}: recording (video started ${s(now - this.meta.eventAt)} after the event: ` +
+        `alert ${s(requested - this.meta.eventAt)}, live view ${s(firstPacketAt - requested)}, ` +
+        `first full picture ${s(now - firstPacketAt)})`,
     );
     this.rec.store.save(this.meta).catch(() => {});
   }
@@ -285,7 +297,8 @@ class Clip {
 
   async runInner() {
     const { store, camera } = this.rec;
-    await store.save(this.meta);
+    // Ask Ring for video straight away; the event's file is written meanwhile.
+    store.save(this.meta).catch(() => {});
     const part = store.pathFor(this.meta, partFileName(this.meta.id));
     for (let attempt = 1; attempt <= 2 && !this.cancelled; attempt++) {
       try {
@@ -321,7 +334,7 @@ class Clip {
       recordAudio: config.recordAudio,
       ffmpegPath: config.ffmpegPath,
       label: camera.name,
-      onFirstKeyframe: (at) => this.onFirstVideo(at),
+      onFirstKeyframe: (at, firstPacketAt) => this.onFirstVideo(at, firstPacketAt),
     }).begin();
     const started = Date.now();
     let timedOut = false;
@@ -340,10 +353,27 @@ class Clip {
       }, 200);
       firstValueFrom(session.onCallEnded).then(finish, finish);
     });
-    const result = await writer.stop();
+    // Stop listening first, then end the live view at once (it uses the
+    // doorbell's battery) while ffmpeg finishes the file.
+    const stopping = writer.stop();
     session.stop();
     this.session = null;
+    const result = await stopping;
     if (result.stderr) log.debug(`${camera.name}: video writer said: ${result.stderr}`);
+    const { stats } = result;
+    log.debug(
+      `${camera.name}: video packets ${stats.packets}, out of order ${stats.reordered}, ` +
+        `lost ${stats.lost}, too late ${stats.late}, fresh pictures asked for ${stats.keyframeRequests}`,
+    );
+    if (writer.gotVideo) {
+      this.meta.stream = stats;
+      if (stats.lost > 0) {
+        log.info(
+          `${camera.name}: ${stats.lost} of ${stats.packets} video packets never arrived from Ring, ` +
+            'so the picture may break up for a moment (often weak Wi-Fi at the door)',
+        );
+      }
+    }
     if (!writer.gotVideo) {
       if (this.cancelled) throw new Error(STOPPED_EARLY);
       throw new Error(

@@ -104,8 +104,8 @@ After changing settings, restart the app (Home Assistant offers to). A recording
 
 Please read these before cancelling Ring.
 
-- **The first few seconds of an event aren't recorded.** Ring's own recording starts at the moment of the event. The recorder starts when Ring's alert arrives and the live view connects, typically a few seconds later. With a simulated doorbell it was about 3 seconds; with a real doorbell expect roughly 3–8 seconds. People who ring the bell are still on camera, because they wait at the door. Someone walking quickly past may be gone by the time recording starts. Each video says exactly how late it started.
-- **Not yet tested with a real Ring doorbell.** It was built and tested against a simulated doorbell. The simulation runs real H.264 video and Opus audio through the same Ring streaming code that a real doorbell uses, but the connection to Ring itself is simulated. That's why the [side-by-side fortnight](#run-it-alongside-ring-for-a-couple-of-weeks-first) matters.
+- **The first few seconds of an event aren't recorded.** Ring's own recording starts at the moment of the event. The recorder starts when Ring's alert arrives and the live view connects, typically a few seconds later. In the first test with a real Ring battery doorbell it was 2.9 seconds; allow roughly 3–8 seconds. People who ring the bell are still on camera, because they wait at the door. Someone walking quickly past may be gone by the time recording starts. Each video says exactly how late it started, and the **Log** tab shows where the time went (Ring's alert, starting the live view, and the first full picture).
+- **Only lightly tested with a real Ring doorbell.** It was built and tested against a simulated doorbell, which runs real H.264 video and Opus audio through the same Ring streaming code that a real doorbell uses. Its first recordings from a real Ring battery doorbell worked, but that's a small test. That's why the [side-by-side fortnight](#run-it-alongside-ring-for-a-couple-of-weeks-first) matters.
 - **It uses Ring's unofficial API**, through the open-source [ring-client-api](https://github.com/dgreif/ring) library (also used by Homebridge Ring, ring-mqtt and Scrypted). Ring could change things and break it until the library is updated.
 - **One recording at a time per doorbell.** New alerts during a recording extend it rather than starting a second video. A doorbell press during a motion recording turns it into a doorbell video, with the press marked.
 - **End-to-end encryption must stay off** in the Ring app (it's off by default).
@@ -128,6 +128,7 @@ If your doorbell sees past your property boundary (the street, the pavement, a n
 - **Nothing gets recorded**: check the app's **Log** tab for "doorbell pressed" or "motion detected" lines.
   - No lines at all means the alerts aren't arriving. Check that motion alerts are on in the Ring app, and that your router allows outgoing connections on port 5228 (used for alerts).
   - Lines followed by errors usually mean live view is blocked: end-to-end encryption, or a Ring mode with live view switched off. The page shows a yellow banner for both.
+- **The picture breaks up into blocks for a moment**: check the **Log** tab for a line saying video packets never arrived from Ring. Part of the video went missing on its way from the doorbell, usually because of weak Wi-Fi at the door. Ring's app shows the signal strength under the doorbell's **Device Health**. The recorder asks the doorbell for a fresh picture straight away, so it clears within about a second.
 - **A video says "No video was received from the camera"**: the doorbell didn't start its live view in time, often because of weak Wi-Fi at the door. Ring's app shows the signal strength under the doorbell's **Device Health**.
 - **"Can't reach the recorder"** on the phone: the phone isn't on your home network (or Tailscale), or Home Assistant's address has changed.
 - **Change the PIN**: change it on the Configuration tab. Every phone will be asked for the new one.
@@ -163,5 +164,5 @@ Or with Docker: add `DEMO: "1"` to the environment in `docker-compose.yml`.
   - `store.js`: event history and clean-up.
   - `web.js`: the page's server, with its PIN and protections.
 - `doorbell_recorder/public/`: the phone page (plain HTML, CSS and JavaScript, no build step).
-- `npm test` runs 28 tests in about 90 seconds: real recordings through Ring's streaming code, crash recovery, clean-up, the web server and the PIN. `npm run check` type-checks the code.
+- `npm test` runs 39 tests in about two minutes: real recordings through Ring's streaming code, packets arriving late, out of order or not at all, Ring alerts in the newer message format, crash recovery, clean-up, the web server and the PIN. `npm run check` type-checks the code.
 - Each event is saved as `<date>/<time>-<camera>.mp4` with a `.jpg` thumbnail and a `.json` file describing it. The recording is written as MPEG-TS first, so a power cut loses at most the last second, then converted to MP4 when it finishes. Anything interrupted is finished off at the next start.
