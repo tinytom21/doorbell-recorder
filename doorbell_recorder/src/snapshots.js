@@ -229,6 +229,7 @@ export class SnapshotTaker {
     try {
       /** @type {{ at: number, jpeg: Buffer } | null} */
       let shot = null;
+      let source = "Ring's";
       if (this.method === 'ring') {
         try {
           shot = await this.fromRing();
@@ -242,12 +243,15 @@ export class SnapshotTaker {
           }
         }
       }
-      if (!shot && !this.aborted && !this.isBusy()) shot = await this.fromLiveView();
+      if (!shot && !this.aborted && !this.isBusy()) {
+        source = 'from live view';
+        shot = await this.fromLiveView();
+      }
       if (!shot) return null;
       const snap = await this.snapshots.add(this.camera.id, shot.at, shot.jpeg);
       this.lastAt = snap.at;
       this.lastError = null;
-      log.debug(`${name}: snapshot saved (${Math.round(snap.size / 1024)} KB, ${this.method === 'ring' ? "Ring's" : 'from live view'})`);
+      log.debug(`${name}: snapshot saved (${Math.round(snap.size / 1024)} KB, ${source})`);
       return snap;
     } catch (e) {
       this.lastError = errMsg(e);
