@@ -1,5 +1,5 @@
 name: Doorbell Recorder
-version: "1.2.0"
+version: "1.2.1"
 slug: doorbell_recorder
 url: https://github.com/tinytom21/doorbell-recorder
 description: >-
@@ -31,6 +31,7 @@ options:
   max_clip_seconds: 300
   record_audio: true
   snapshot_minutes: 60
+  sharp_snapshots: false
   retention_days: 30
   max_storage_gb: 20
   page_pin: ""
@@ -44,6 +45,7 @@ schema:
   max_clip_seconds: int(30,1800)
   record_audio: bool
   snapshot_minutes: int(0,1440)
+  sharp_snapshots: bool
   retention_days: int(1,3650)
   max_storage_gb: float(0.5,100000)
   page_pin: str?

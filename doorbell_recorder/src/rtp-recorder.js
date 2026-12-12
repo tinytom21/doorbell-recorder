@@ -102,7 +102,7 @@ export function seqDiff(a, b) {
 }
 
 /**
- * @typedef {{ packet: RtpLike, at: number }} Arrival A packet and when it arrived.
+ * @typedef {{ packet: RtpLike, at: number, expected?: number | null }} Arrival A packet and when it arrived (and, if set aside, the number the stream expected then).
  * @typedef {{ ssrc: number | undefined, first: number, last: number, lastAt: number, packets: Arrival[] }} Run
  *   Set-aside packets whose numbers follow on from each other.
  */
@@ -236,8 +236,8 @@ export class ReorderBuffer {
    */
   setAside(packet, seq, at) {
     this.stats.strays++;
-    if (this.next !== null) this.onStray?.(packet, this.next & 0xffff);
     const { ssrc } = packet.header;
+    for (const r of this.runs) if (at - r.lastAt > 2000) this.dropRun(r);
     this.runs = this.runs.filter((r) => at - r.lastAt <= 2000);
     let run = this.runs.find((r) => r.ssrc === ssrc && Math.abs(seqDiff(seq, r.last)) <= 5);
     if (!run) {
@@ -246,7 +246,7 @@ export class ReorderBuffer {
       if (this.runs.length > 16) {
         let quietest = 0;
         for (let i = 1; i < this.runs.length; i++) if (this.runs[i].lastAt < this.runs[quietest].lastAt) quietest = i;
-        this.runs.splice(quietest, 1);
+        this.dropRun(this.runs.splice(quietest, 1)[0]);
       }
     } else if (run.packets.some((p) => p.packet.header.sequenceNumber === seq)) {
       return;
@@ -254,7 +254,7 @@ export class ReorderBuffer {
     if (seqDiff(seq, run.last) > 0) run.last = seq;
     if (seqDiff(seq, run.first) < 0) run.first = seq;
     run.lastAt = at;
-    run.packets.push({ packet, at });
+    run.packets.push({ packet, at, expected: this.next === null ? null : this.next & 0xffff });
     if (run.packets.length > 512) run.packets.shift();
     if (run.packets.length >= this.confirm) this.adopt(run, at);
   }
@@ -364,7 +364,18 @@ export class ReorderBuffer {
   }
 
   /** Hands on everything waiting, in order, without waiting for missing packets. */
+  /**
+   * Set-aside packets that never turned out to belong: these are the strays.
+   * (Packets that only arrived early are taken back into the stream, and not reported.)
+   * @param {Run} run
+   */
+  dropRun(run) {
+    for (const p of run.packets) if (p.expected != null) this.onStray?.(p.packet, p.expected);
+  }
+
   flush() {
+    for (const r of this.runs) this.dropRun(r);
+    this.runs = [];
     clearTimeout(this.timer);
     this.timer = undefined;
     this.timerFor = null;

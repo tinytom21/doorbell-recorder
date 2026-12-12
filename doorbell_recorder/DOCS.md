@@ -47,6 +47,7 @@ Snapshots are in `/media/doorbell/snapshots/<date>/`.
 - **Motion video length / Doorbell press video length**: seconds to record. More activity extends the recording.
 - **Longest single video**: caps one recording.
 - **Snapshot every**: minutes between snapshots for the timeline. 60 is hourly; 0 turns them off. Ring's own Snapshot Capture needs a subscription, so the recorder takes its own: it asks Ring for a fresh picture, or takes one from a few seconds of live view if Ring won't give one. Each one wakes a battery doorbell briefly.
+- **Sharper snapshots**: off uses Ring's own snapshot, which is small (512×512) but barely touches the battery. On takes a full-size picture from a few seconds of live view, which wakes the doorbell each time.
 - **Record sound**: on by default, like Ring. UK guidance (ICO) is to switch sound off if the doorbell hears the street.
 - **Keep videos for**: days before deletion. Videos marked Keep are never deleted automatically.
 - **Storage limit**: the oldest videos are deleted first when it's reached. The recorder also always leaves 2 GB free.

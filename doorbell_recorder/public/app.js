@@ -497,6 +497,7 @@ function renderSheet() {
   let snapText = 'Off';
   if (set.snapshotMinutes) {
     snapText = set.snapshotMinutes === 60 ? 'Every hour' : `Every ${set.snapshotMinutes} min`;
+    if (set.sharpSnapshots) snapText += ', sharper';
     if (cam0?.lastSnapshotAt) snapText += ` · last ${fmtTime.format(new Date(cam0.lastSnapshotAt))}`;
     else if (cam0?.snapshotError) snapText += ' · last one failed';
   }

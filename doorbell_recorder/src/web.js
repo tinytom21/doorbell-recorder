@@ -381,6 +381,7 @@ export function createWebServer({ config, store, ring, recorders, snapshots = nu
         maxClipSeconds: config.maxClipSeconds,
         recordAudio: config.recordAudio,
         snapshotMinutes: config.snapshotMinutes,
+        sharpSnapshots: config.sharpSnapshots,
       },
     };
   }

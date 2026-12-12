@@ -166,7 +166,7 @@ export class SnapshotTaker {
     this.liveTimeoutMs = timing.liveTimeoutMs ?? 25_000;
     this.busyRetryMs = timing.busyRetryMs ?? 3 * 60_000;
     /** @type {'ring' | 'live'} Which way works for this camera. */
-    this.method = typeof camera.getNextSnapshot === 'function' ? 'ring' : 'live';
+    this.method = typeof camera.getNextSnapshot === 'function' && !config.sharpSnapshots ? 'ring' : 'live';
     this.ringFailures = 0;
     /** @type {NodeJS.Timeout | undefined} */
     this.timer = undefined;

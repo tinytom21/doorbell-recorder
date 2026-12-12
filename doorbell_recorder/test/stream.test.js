@@ -39,17 +39,21 @@ function reorderer(waitMs) {
   const losses = [];
   /** @type {number[][]} */
   const restarts = [];
+  /** @type {number[]} Packets reported as strays. */
+  const strays = [];
   const rb = new ReorderBuffer({
     waitMs,
     onPacket: (p) => out.push(p.header.sequenceNumber),
     onLoss: (n) => losses.push(n),
     onRestart: (from, to) => restarts.push([from, to]),
+    onStray: (p) => strays.push(p.header.sequenceNumber),
   });
   return {
     rb,
     out,
     losses,
     restarts,
+    strays,
     push: (/** @type {number[]} */ ...seqs) => seqs.forEach((s) => rb.push(fakePacket(s))),
     /** Packets as if they arrive `ms` from now, 5 ms apart. */
     pushAt: (/** @type {number} */ ms, /** @type {number[]} */ ...seqs) =>
@@ -146,6 +150,19 @@ test('a lone packet far ahead does not make the stream give up on what comes bef
   assert.equal(rb.stats.lost, 0);
   assert.deepEqual(losses, []);
   assert.equal(rb.stats.strays, 1);
+});
+
+test('packets that only arrive early are taken back in and not reported; real strays are reported once dropped', async () => {
+  // As seen in a real motion clip: a few packets about 80 ahead of a gap that fills in.
+  const { rb, out, losses, strays, push } = reorderer(300);
+  push(...range(1, 10), 40000, ...range(91, 95));
+  assert.deepEqual(strays, [], 'nothing reported while it is still unclear');
+  push(...range(11, 90));
+  assert.deepEqual(out, range(1, 95));
+  assert.deepEqual(losses, []);
+  assert.equal(rb.stats.strays, 1);
+  rb.flush();
+  assert.deepEqual(strays, [40000], 'only the real stray is reported');
 });
 
 test('packets from another source are kept apart', () => {

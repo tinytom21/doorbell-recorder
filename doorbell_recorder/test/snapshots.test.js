@@ -197,3 +197,24 @@ test('a doorbell press while a live-view snapshot is being taken still gets its 
   assert.ok((ev.duration ?? 0) >= 8, `video saved (${ev.duration} s)`);
   await rec.shutdown();
 });
+
+test('with Sharper snapshots on, the picture comes from live view at full size, and Ring is not asked', async () => {
+  const { config } = await tempConfig({ SHARP_SNAPSHOTS: 'true' });
+  assert.equal(config.sharpSnapshots, true);
+  const snaps = new SnapshotStore(config.recordingsDir);
+  await snaps.init();
+  const camera = new DemoCamera({ ffmpegPath: config.ffmpegPath, connection: { answerDelayMs: 300, mediaDelayMs: 100 } });
+  let ringAsks = 0;
+  camera.getNextSnapshot = async () => {
+    ringAsks++;
+    return Object.assign(fakeJpeg(), { timeMillis: Date.now() });
+  };
+  const taker = new SnapshotTaker({ camera, snapshots: snaps, config });
+  assert.equal(taker.method, 'live');
+  const snap = await taker.take();
+  assert.ok(snap);
+  assert.equal(ringAsks, 0);
+  assert.equal(camera.liveCalls, 1);
+  const info = await probe(snaps.pathFor(snap));
+  assert.ok(info.video && info.video.width >= 1000, `full size (${info.video?.width})`);
+});

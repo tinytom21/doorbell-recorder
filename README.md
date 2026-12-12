@@ -95,7 +95,8 @@ All on the app's **Configuration** tab:
 | Doorbell press video length | 90 s | |
 | Longest single video | 300 s | Caps one video if the doorstep stays busy. |
 | Record sound | on | Same as Ring. See [Privacy and the law](#privacy-and-the-law-uk). |
-| Snapshot every | 60 min | A picture for the timeline this often. Each one wakes a battery doorbell for a moment (a few seconds of live view if Ring won't give out a snapshot). 0 turns them off. |
+| Snapshot every | 60 min | A picture for the timeline this often. 0 turns them off. |
+| Sharper snapshots | off | Off: Ring's own snapshot, small (512×512) but barely touches the battery. On: a full-size picture from a few seconds of live view, which wakes the doorbell each time. |
 | Keep videos for | 30 days | Older videos are deleted automatically, except ones marked **Keep**. |
 | Storage limit | 20 GB | The oldest videos go first when it's reached (never ones marked Keep). It also always leaves 2 GB of disk free for Home Assistant itself. |
 | Cameras to record | all | Ring camera names, if you have more than one and want only some. |
@@ -111,7 +112,7 @@ Please read these before cancelling Ring.
 - **The first few seconds of an event aren't recorded.** Ring's own recording starts at the moment of the event. The recorder starts when Ring's alert arrives and the live view connects, typically a few seconds later. With a real Ring battery doorbell it's been 1.5–3 seconds, usually about 2. People who ring the bell are still on camera, because they wait at the door. Someone walking quickly past may be gone by the time recording starts. Each video says exactly how late it started, and the **Log** tab shows where the time went (Ring's alert, starting the live view, and the first full picture).
 - **Only lightly tested with a real Ring doorbell.** It was built and tested against a simulated doorbell, which runs real H.264 video and Opus audio through the same Ring streaming code that a real doorbell uses. Its first recordings from a real Ring battery doorbell worked, but that's a small test. That's why the [side-by-side fortnight](#run-it-alongside-ring-for-a-couple-of-weeks-first) matters.
 - **It uses Ring's unofficial API**, through the open-source [ring-client-api](https://github.com/dgreif/ring) library (also used by Homebridge Ring, ring-mqtt and Scrypted). Ring could change things and break it until the library is updated.
-- **Snapshots cost a little battery.** If Ring won't hand out snapshots without a subscription, each one is taken from about 3 seconds of live view: 24 short wake-ups a day at the hourly setting. Watch the battery % in the first weeks, and set **Snapshot every** to 120 or 0 if it drops.
+- **Snapshots are small unless you ask for sharper ones.** Ring hands out its own snapshots without a subscription, but only at 512×512. **Sharper snapshots** takes them from about 3 seconds of live view instead: 24 short wake-ups a day at the hourly setting, so watch the battery %. If Ring ever stops handing out snapshots, the recorder switches to live view by itself.
 - **One recording at a time per doorbell.** New alerts during a recording extend it rather than starting a second video. A doorbell press during a motion recording turns it into a doorbell video, with the press marked.
 - **End-to-end encryption must stay off** in the Ring app (it's off by default).
 - If Ring signs the recorder out (for example after a password change, or if you remove it from Control Center), the page shows **Not signed in to Ring**. Open the page and sign in again.
@@ -170,5 +171,5 @@ Or with Docker: add `DEMO: "1"` to the environment in `docker-compose.yml`.
   - `snapshots.js`: the hourly snapshots.
   - `web.js`: the page's server, with its PIN and protections.
 - `doorbell_recorder/public/`: the phone page (plain HTML, CSS and JavaScript, no build step). `timeline.js` is the timeline.
-- `npm test` runs 55 tests in about two and a half minutes: real recordings through Ring's streaming code, packets arriving late, out of order, not at all or with stray numbering, Ring alerts in the newer message format, snapshots (from Ring, from live view, and giving way to a doorbell press), the timeline's layout, crash recovery, clean-up, the web server and the PIN. `npm run check` type-checks the code.
+- `npm test` runs 57 tests in about two and a half minutes: real recordings through Ring's streaming code, packets arriving late, out of order, not at all or with stray numbering, Ring alerts in the newer message format, snapshots (from Ring, from live view, and giving way to a doorbell press), the timeline's layout, crash recovery, clean-up, the web server and the PIN. `npm run check` type-checks the code.
 - Each event is saved as `<date>/<time>-<camera>.mp4` with a `.jpg` thumbnail and a `.json` file describing it. The recording is written as MPEG-TS first, so a power cut loses at most the last second, then converted to MP4 when it finishes. Anything interrupted is finished off at the next start.

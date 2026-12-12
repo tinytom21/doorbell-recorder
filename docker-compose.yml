@@ -22,6 +22,7 @@ services:
       MAX_CLIP_SECONDS: "300"
       RECORD_AUDIO: "true"
       SNAPSHOT_MINUTES: "60"   # a snapshot for the timeline this often; 0 turns them off
+      SHARP_SNAPSHOTS: "false" # true: full-size snapshots from live view (more battery)
       RETENTION_DAYS: "30"
       MAX_STORAGE_GB: "20"
       MIN_FREE_GB: "2"         # always leave this much disk free

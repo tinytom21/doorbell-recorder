@@ -26,6 +26,11 @@ configuration:
     description: >-
       Takes a picture this often for the timeline, as Ring's Snapshot Capture does. 60 is hourly.
       Each one wakes a battery doorbell briefly. 0 turns snapshots off.
+  sharp_snapshots:
+    name: Sharper snapshots (uses more battery)
+    description: >-
+      Off: Ring's own snapshot, small (512×512) but barely touches the battery. On: a full-size
+      picture from a few seconds of live view, which wakes the doorbell each time.
   retention_days:
     name: Keep videos for (days)
     description: Older videos are deleted automatically, except ones marked Keep on the history page.

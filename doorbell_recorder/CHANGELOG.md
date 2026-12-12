@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+
+- New setting: **Sharper snapshots (uses more battery)**. Ring's own snapshots, which it gives out without a subscription, are small: 512×512. With this on, each snapshot is a full-size picture from a few seconds of live view instead, which wakes the battery doorbell each time. Off by default.
+- With Detailed logging on, the "packet out of line" lines now describe only packets that are really dropped. Before, they also listed video packets that had only arrived early, ahead of a gap that then filled in, which nothing was wrong with.
+
 ## 1.2.0
 
 - New: a **Timeline** like the Ring app's. Scroll sideways through the days. Doorbell presses (orange) and motion (blue) show as blocks, and a video plays when you stop on one. Between visitors you see the nearest snapshot. **Play** carries on through the snapshots and videos in order. The buttons jump to the previous or next visitor, pick a day, or go back to the latest. The old list is still there under **List**.
