@@ -1,6 +1,6 @@
 # Doorbell Recorder
 
-Saves a video of every Ring doorbell press and motion event, and shows them on a simple page for phones, without a Ring subscription.
+Saves a video of every Ring doorbell press and motion event, takes an hourly snapshot, and shows them all on a simple page for phones, without a Ring subscription.
 
 ## First-time setup
 
@@ -22,7 +22,9 @@ In the Ring app, keep these settings for the doorbell:
 2. Enter the PIN.
 3. In Chrome's ⋮ menu, choose **Add to Home screen**.
 
-The page lists every visitor by day. Tap one to watch it. **Keep** stops it being deleted automatically; there's also **Share** and **Delete**.
+The page opens on the **Timeline**, like the Ring app's. Scroll sideways to go back in time. Doorbell presses (orange) and motion (blue) are blocks on the timeline: stop on one and its video plays. Between visitors you see the nearest hourly snapshot. **Play** carries on through everything in order, the arrow buttons jump between visitors, and the calendar button picks a day.
+
+**List** shows every visitor by day instead. Tap one to watch it. **Keep** stops it being deleted automatically; there's also **Share** and **Delete** (on the timeline, tap **Keep, share or delete**).
 
 You can also open the page from the **Doorbell** item in Home Assistant's sidebar, which doesn't ask for the PIN.
 
@@ -36,12 +38,15 @@ The videos are in `/media/doorbell/<date>/`, which is also **Media → My media 
 - a `.jpg` thumbnail;
 - a `.json` file describing it.
 
+Snapshots are in `/media/doorbell/snapshots/<date>/`.
+
 ## Options
 
 - **History page PIN**: asked once per phone on the port 8099 page. Without one, anyone on your Wi-Fi can see the videos.
 - **Record motion**: also save motion events, not only doorbell presses.
 - **Motion video length / Doorbell press video length**: seconds to record. More activity extends the recording.
 - **Longest single video**: caps one recording.
+- **Snapshot every**: minutes between snapshots for the timeline. 60 is hourly; 0 turns them off. Ring's own Snapshot Capture needs a subscription, so the recorder takes its own: it asks Ring for a fresh picture, or takes one from a few seconds of live view if Ring won't give one. Each one wakes a battery doorbell briefly.
 - **Record sound**: on by default, like Ring. UK guidance (ICO) is to switch sound off if the doorbell hears the street.
 - **Keep videos for**: days before deletion. Videos marked Keep are never deleted automatically.
 - **Storage limit**: the oldest videos are deleted first when it's reached. The recorder also always leaves 2 GB free.
@@ -58,3 +63,4 @@ The videos are in `/media/doorbell/<date>/`, which is also **Media → My media 
   - If they appear followed by errors, live view is probably blocked. The page shows a banner when that's the cause.
 - **The picture breaks up into blocks for a moment?** Check the **Log** tab for a line saying video packets never arrived from Ring. Part of the video went missing on its way from the doorbell, usually because of weak Wi-Fi at the door. Ring's app shows the signal strength under **Device Health**.
 - **The page says "Not signed in to Ring"**: open the page and sign in again.
+- **No snapshots on the timeline?** Open the status sheet (the cog) and tap **Take a snapshot now**: it says what went wrong. The **Log** tab says whether snapshots come from Ring or from live view.

@@ -23,14 +23,19 @@
         <button id="settingsBtn" class="icon-btn" type="button" aria-label="Settings and status"></button>
       </div>
       <div id="banners"></div>
-      <nav class="filters" aria-label="Show">
+      <nav class="views" role="tablist" aria-label="View">
+        <button type="button" role="tab" class="view-tab" data-view="timeline" aria-selected="true">Timeline</button>
+        <button type="button" role="tab" class="view-tab" data-view="list" aria-selected="false">List</button>
+      </nav>
+      <nav class="filters" id="filters" aria-label="Show">
         <button type="button" class="chip" data-filter="all" aria-pressed="true">All</button>
         <button type="button" class="chip" data-filter="ding" aria-pressed="false">Doorbell</button>
         <button type="button" class="chip" data-filter="motion" aria-pressed="false">Motion</button>
         <button type="button" class="chip" data-filter="starred" aria-pressed="false">Kept</button>
       </nav>
     </header>
-    <main id="list" aria-live="polite"></main>
+    <main id="timeline" class="timeline" aria-label="Timeline"></main>
+    <main id="list" aria-live="polite" hidden></main>
     <div id="sentinel" class="sentinel" aria-hidden="true"></div>
   </div>
 

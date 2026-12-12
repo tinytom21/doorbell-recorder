@@ -21,6 +21,11 @@ configuration:
     description: >-
       Save sound with the video. In the UK, recording conversations beyond your own property
       needs extra care (see the documentation).
+  snapshot_minutes:
+    name: Snapshot every (minutes)
+    description: >-
+      Takes a picture this often for the timeline, as Ring's Snapshot Capture does. 60 is hourly.
+      Each one wakes a battery doorbell briefly. 0 turns snapshots off.
   retention_days:
     name: Keep videos for (days)
     description: Older videos are deleted automatically, except ones marked Keep on the history page.

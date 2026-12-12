@@ -16,6 +16,7 @@ import { clamp } from './util.js';
  * @property {number} dingClipSeconds
  * @property {number} maxClipSeconds
  * @property {boolean} recordAudio
+ * @property {number} snapshotMinutes  Minutes between snapshots for the timeline; 0 turns them off.
  * @property {number} retentionDays
  * @property {number} maxStorageBytes
  * @property {number} minFreeBytes     Always leave this much free disk (protects Home Assistant itself).
@@ -34,6 +35,7 @@ const DEFAULTS = {
   ding_clip_seconds: 90,
   max_clip_seconds: 300,
   record_audio: true,
+  snapshot_minutes: 60,
   retention_days: 30,
   max_storage_gb: 20,
   page_pin: '',
@@ -113,6 +115,7 @@ export function loadConfig(env = process.env) {
     dingClipSeconds,
     maxClipSeconds,
     recordAudio: bool('record_audio'),
+    snapshotMinutes: num('snapshot_minutes') <= 0 ? 0 : clamp(Math.round(num('snapshot_minutes')), 10, 1440),
     retentionDays: clamp(Math.round(num('retention_days')), 1, 3650),
     maxStorageBytes: clamp(num('max_storage_gb'), 0.5, 100000) * 1024 ** 3,
     minFreeBytes: clamp(Number(env.MIN_FREE_GB ?? 2), 0, 1000) * 1024 ** 3,

@@ -20,17 +20,24 @@ export function setMediaTools(ffmpeg, ffprobe) {
  * @param {string} cmd
  * @param {string[]} args
  * @param {number} [timeoutMs]
- * @returns {Promise<{ code: number, out: string, err: string }>}
+ * @param {{ binary?: boolean }} [opts]  binary: also collect stdout as bytes, in `buf`.
+ * @returns {Promise<{ code: number, out: string, err: string, buf?: Buffer }>}
  */
-export function run(cmd, args, timeoutMs = 60_000) {
+export function run(cmd, args, timeoutMs = 60_000, { binary = false } = {}) {
   return new Promise((resolve) => {
     let out = '';
     let err = '';
+    /** @type {Buffer[]} */
+    const chunks = [];
+    let bytes = 0;
     let done = false;
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
     child.stdout.on('data', (d) => {
-      if (out.length < 1_000_000) out += d;
+      if (binary) {
+        if (bytes < 50_000_000) chunks.push(d);
+        bytes += d.length;
+      } else if (out.length < 1_000_000) out += d;
     });
     child.stderr.on('data', (d) => {
       if (err.length < 20_000) err += d;
@@ -39,7 +46,7 @@ export function run(cmd, args, timeoutMs = 60_000) {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      resolve({ code, out, err: err + extraErr });
+      resolve({ code, out, err: err + extraErr, ...(binary ? { buf: Buffer.concat(chunks) } : {}) });
     };
     child.on('error', (e) => finish(-1, String(e)));
     child.on('close', (code) => finish(code ?? -1));
@@ -128,15 +135,17 @@ export async function probe(file) {
 }
 
 /**
+ * Saves one picture from a video as a JPEG.
  * @param {string} video
  * @param {string} out
  * @param {number} atSeconds
+ * @param {{ width?: number, quality?: number }} [opts]  Width at most (never enlarged), and JPEG quality (2 best, 31 worst).
  */
-export async function makeThumbnail(video, out, atSeconds) {
+export async function makeThumbnail(video, out, atSeconds, { width = 640, quality = 5 } = {}) {
   const args = (/** @type {number} */ at) => [
     '-hide_banner', '-v', 'error', '-y',
     '-ss', at.toFixed(2), '-i', video,
-    '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '5', out,
+    '-frames:v', '1', '-vf', `scale='min(${width},iw)':-2`, '-q:v', String(quality), out,
   ];
   let r = await run(ffmpegPath, args(atSeconds), 30_000);
   if (r.code !== 0 || (await fileSize(out)) === 0) {

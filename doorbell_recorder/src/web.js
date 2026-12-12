@@ -8,12 +8,16 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { log, errMsg } from './log.js';
 import { DAY_RE, ID_RE } from './store.js';
+import { SNAP_FILE_RE } from './snapshots.js';
 import { sleep } from './util.js';
 
 /** @typedef {import('./store.js').EventStore} EventStore */
 /** @typedef {import('./store.js').EventMeta} EventMeta */
 /** @typedef {import('./config.js').Config} Config */
 /** @typedef {import('./recorder.js').CameraRecorder} CameraRecorder */
+/** @typedef {import('./snapshots.js').SnapshotStore} SnapshotStore */
+/** @typedef {import('./snapshots.js').SnapshotTaker} SnapshotTaker */
+/** @typedef {import('./snapshots.js').Snapshot} Snapshot */
 
 const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const VERSION = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, '..', 'package.json'), 'utf8')).version;
@@ -31,7 +35,7 @@ const TYPES = {
   '.ts': 'video/mp2t',
   '.jpg': 'image/jpeg',
 };
-const ASSETS = new Set(['index.html', 'app.js', 'app.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']);
+const ASSETS = new Set(['index.html', 'app.js', 'timeline.js', 'app.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png']);
 const CLIP_FILE_RE = /^(\d{8}-\d{6}-[a-z0-9-]{1,40})\.(mp4|ts|jpg)$/;
 
 /** Home Assistant's ingress proxy (the sidebar panel) always connects from here. */
@@ -154,6 +158,9 @@ export function publicEvent(m) {
     })),
   };
 }
+
+/** @param {Snapshot} s */
+export const publicSnapshot = (s) => ({ at: s.at, cameraId: s.cameraId, url: `snaps/${s.day}/${s.file}` });
 
 /**
  * @param {http.ServerResponse} res
@@ -280,10 +287,12 @@ function downloadName(m) {
  *   store: EventStore,
  *   ring: { state: string, statusInfo: () => any, login: (e: string, p: string) => Promise<any>, submit2fa: (c: string) => Promise<any>, logout: () => Promise<void>, on: (ev: string, fn: (...a: any[]) => void) => any },
  *   recorders: Map<number, CameraRecorder>,
+ *   snapshots?: SnapshotStore | null,
+ *   takers?: Map<number, SnapshotTaker>,
  *   demoCamera?: { trigger: (kind: 'ding' | 'motion') => void } | null,
  * }} deps
  */
-export function createWebServer({ config, store, ring, recorders, demoCamera = null }) {
+export function createWebServer({ config, store, ring, recorders, snapshots = null, takers = new Map(), demoCamera = null }) {
   /** @type {Set<http.ServerResponse>} */
   const streams = new Set();
 
@@ -344,7 +353,16 @@ export function createWebServer({ config, store, ring, recorders, demoCamera = n
         ...info,
         cameras: info.cameras.map((/** @type {any} */ c) => {
           const rec = recorders.get(c.id);
-          return { ...c, recording: rec?.isRecording ?? false, warning: rec?.warning ?? null, lastEventAt: rec?.lastEventAt ?? null };
+          const taker = takers.get(c.id);
+          return {
+            ...c,
+            recording: rec?.isRecording ?? false,
+            warning: rec?.warning ?? null,
+            lastEventAt: rec?.lastEventAt ?? null,
+            lastSnapshotAt: taker?.lastAt ?? null,
+            snapshotMethod: taker ? taker.method : null,
+            snapshotError: taker?.lastError ?? null,
+          };
         }),
       },
       storage: {
@@ -354,6 +372,7 @@ export function createWebServer({ config, store, ring, recorders, demoCamera = n
         maxBytes: config.maxStorageBytes,
         freeBytes: Number.isFinite(free) ? free : null,
         retentionDays: config.retentionDays,
+        snapshots: snapshots ? snapshots.usage() : { count: 0, bytes: 0 },
       },
       settings: {
         recordMotion: config.recordMotion,
@@ -361,6 +380,7 @@ export function createWebServer({ config, store, ring, recorders, demoCamera = n
         dingClipSeconds: config.dingClipSeconds,
         maxClipSeconds: config.maxClipSeconds,
         recordAudio: config.recordAudio,
+        snapshotMinutes: config.snapshotMinutes,
       },
     };
   }
@@ -389,6 +409,10 @@ export function createWebServer({ config, store, ring, recorders, demoCamera = n
   });
   store.on('remove', (/** @type {EventMeta} */ m) => {
     broadcast('removed', { id: m.id });
+    broadcastStatusSoon();
+  });
+  snapshots?.on('add', (/** @type {Snapshot} */ s) => {
+    broadcast('snapshot', publicSnapshot(s));
     broadcastStatusSoon();
   });
   ring.on('state', broadcastStatusSoon);
@@ -444,7 +468,42 @@ export function createWebServer({ config, store, ring, recorders, demoCamera = n
       return serveFile(req, res, store.pathFor(meta, file), headers);
     }
 
+    if (p.startsWith('/snaps/') && (method === 'GET' || method === 'HEAD')) {
+      const [, , day, file] = p.split('/');
+      if (!snapshots || !DAY_RE.test(day || '') || !SNAP_FILE_RE.test(file || '')) return sendJson(res, 404, { error: 'Not found' });
+      const snap = snapshots.find(day, file);
+      if (!snap) return sendJson(res, 404, { error: 'Not found' });
+      return serveFile(req, res, snapshots.pathFor(snap), { 'Cache-Control': 'private, max-age=2592000, immutable' });
+    }
+
     if (p === '/api/status' && method === 'GET') return sendJson(res, 200, await status());
+
+    if (p === '/api/timeline' && method === 'GET') {
+      // Everything for the timeline in one go: a month is about 700 snapshots and a few hundred events.
+      const now = Date.now();
+      const fromParam = Number(url.searchParams.get('from'));
+      const toParam = Number(url.searchParams.get('to'));
+      const from = fromParam > 0 ? fromParam : now - (config.retentionDays + 1) * 86_400_000;
+      const to = toParam > 0 ? toParam : Number.POSITIVE_INFINITY;
+      const events = store
+        .list({ limit: Number.MAX_SAFE_INTEGER })
+        .events.filter((e) => e.eventAt >= from && e.eventAt <= to)
+        .reverse()
+        .map(publicEvent);
+      const snaps = snapshots ? snapshots.list({ from, to }).map(publicSnapshot) : [];
+      return sendJson(res, 200, { now, from, events, snapshots: snaps, snapshotMinutes: config.snapshotMinutes });
+    }
+
+    if (p === '/api/snapshot' && method === 'POST') {
+      await readJson(req);
+      if (String(req.headers['x-requested-with'] || '') !== 'doorbell') return sendJson(res, 403, { error: 'Forbidden' });
+      const taker = [...takers.values()][0];
+      if (!taker) return sendJson(res, 409, { error: 'No camera is connected.' });
+      if (taker.isBusy()) return sendJson(res, 409, { error: 'A video is being recorded. Try again in a minute.' });
+      const snap = await taker.take();
+      if (!snap) return sendJson(res, 502, { error: `No snapshot: ${taker.lastError || 'the camera didn’t send a picture'}` });
+      return sendJson(res, 200, publicSnapshot(snap));
+    }
 
     if (p === '/api/events' && method === 'GET') {
       const before = Number(url.searchParams.get('before'));

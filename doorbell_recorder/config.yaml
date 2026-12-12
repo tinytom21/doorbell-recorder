@@ -1,10 +1,11 @@
 name: Doorbell Recorder
-version: "1.1.1"
+version: "1.2.0"
 slug: doorbell_recorder
 url: https://github.com/tinytom21/doorbell-recorder
 description: >-
   Saves every Ring doorbell press and motion event as a video on your own
-  Home Assistant, with a simple history page for phones. No Ring subscription needed.
+  Home Assistant, with hourly snapshots and a Ring-style timeline for phones.
+  No Ring subscription needed.
 arch:
   - aarch64
   - amd64
@@ -29,6 +30,7 @@ options:
   ding_clip_seconds: 90
   max_clip_seconds: 300
   record_audio: true
+  snapshot_minutes: 60
   retention_days: 30
   max_storage_gb: 20
   page_pin: ""
@@ -41,6 +43,7 @@ schema:
   ding_clip_seconds: int(10,600)
   max_clip_seconds: int(30,1800)
   record_audio: bool
+  snapshot_minutes: int(0,1440)
   retention_days: int(1,3650)
   max_storage_gb: float(0.5,100000)
   page_pin: str?

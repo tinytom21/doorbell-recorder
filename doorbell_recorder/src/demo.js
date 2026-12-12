@@ -15,6 +15,7 @@ import { DING_CATEGORY, MOTION_CATEGORY } from './recorder.js';
 import { describeCamera } from './ring.js';
 import { log } from './log.js';
 import { sleep } from './util.js';
+import { run } from './media.js';
 
 /** @typedef {import('./config.js').Config} Config */
 
@@ -163,6 +164,16 @@ export class DemoCamera {
     this.liveCalls = 0;
   }
 
+  /**
+   * A fresh picture, as Ring's snapshot request gives. Darker at night, like the real thing.
+   * @param {{ at?: number }} [opts]
+   * @returns {Promise<Buffer & { timeMillis?: number }>}
+   */
+  async getNextSnapshot({ at = Date.now() } = {}) {
+    const jpeg = await demoPicture(this.ffmpegPath, at);
+    return Object.assign(jpeg, { timeMillis: at });
+  }
+
   async startLiveCall() {
     this.liveCalls++;
     await sleep(150);
@@ -309,5 +320,102 @@ export class DemoConnection extends EventEmitter {
 
   async stop() {
     clearTimeout(this.timer);
+  }
+}
+
+/**
+ * A made-up doorstep picture for a time of day.
+ * @param {string} ffmpegPath
+ * @param {number} at
+ */
+async function demoPicture(ffmpegPath, at) {
+  const hour = new Date(at).getHours() + new Date(at).getMinutes() / 60;
+  // Daylight from about 7 to 17: brightness -0.45 at night, 0 at midday.
+  const day = Math.max(0, Math.min(1, Math.min(hour - 6.5, 17.5 - hour) / 1.5));
+  const brightness = (-0.45 * (1 - day)).toFixed(2);
+  const saturation = (0.15 + 0.85 * day).toFixed(2);
+  const seed = Math.floor(at / 3_600_000) % 97;
+  const r = await run(
+    ffmpegPath,
+    [
+      '-hide_banner', '-v', 'error',
+      '-f', 'lavfi', '-i', `gradients=size=1080x1080:seed=${seed}:speed=0.01`,
+      '-frames:v', '1', '-vf', `eq=brightness=${brightness}:saturation=${saturation}`,
+      '-q:v', '6', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1',
+    ],
+    20_000,
+    { binary: true },
+  );
+  if (r.code !== 0 || !r.buf?.length) throw new Error(`demo picture failed: ${r.err.trim()}`);
+  return r.buf;
+}
+
+/**
+ * Fills the demo's timeline with a couple of days of hourly snapshots.
+ * @param {import('./snapshots.js').SnapshotStore} snapshots
+ * @param {DemoCamera} camera
+ * @param {number} [hours]
+ */
+export async function seedDemoSnapshots(snapshots, camera, hours = 48) {
+  if (snapshots.items.length) return;
+  const hour = 3_600_000;
+  const latest = Math.floor(Date.now() / hour) * hour;
+  for (let t = latest - (hours - 1) * hour; t <= latest; t += hour) {
+    try {
+      await snapshots.add(camera.id, t + 2000, await demoPicture(camera.ffmpegPath, t));
+    } catch (e) {
+      log.warn(String(e));
+      return;
+    }
+  }
+}
+
+/**
+ * Fills the demo with a couple of days of past visits, each with a short video.
+ * @param {import('./store.js').EventStore} store
+ * @param {DemoCamera} camera
+ * @param {number} [count]
+ */
+export async function seedDemoEvents(store, camera, count = 14) {
+  if (store.events.size) return;
+  const { localParts, slugify } = await import('./util.js');
+  const media = await import('./media.js');
+  const now = Date.now();
+  for (let i = 0; i < count; i++) {
+    // Spread over the last two days, mostly in daytime.
+    const dayAgo = Math.floor(i / (count / 2));
+    const base = new Date(now - dayAgo * 86_400_000);
+    base.setHours(8 + ((i * 5) % 12), (i * 17) % 60, (i * 7) % 60, 0);
+    const at = base.getTime();
+    if (at > now - 10 * 60_000) continue;
+    const kind = i % 3 === 0 ? 'ding' : 'motion';
+    const { day, stamp } = localParts(at);
+    const id = store.newId(stamp, slugify(camera.name));
+    const video = store.pathFor({ day }, `${id}.mp4`);
+    const thumb = store.pathFor({ day }, `${id}.jpg`);
+    await import('node:fs/promises').then((f) => f.mkdir(store.pathFor({ day }, ''), { recursive: true }));
+    const seconds = kind === 'ding' ? 12 : 8;
+    const r = await run(camera.ffmpegPath, [
+      '-hide_banner', '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', `${SOURCES[i % SOURCES.length].replace('1280x720', '720x720')}`,
+      '-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=48000',
+      '-t', String(seconds), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart', '-shortest', video,
+    ], 60_000);
+    if (r.code !== 0) {
+      log.warn(`demo video failed: ${r.err.trim()}`);
+      return;
+    }
+    await media.makeThumbnail(video, thumb, 1);
+    const startDelay = 2000 + (i % 4) * 300;
+    await store.save({
+      id, day, cameraId: camera.id, cameraName: camera.name, kind, eventAt: at,
+      markers: [{ kind, at, receivedAt: at + 1000, dingId: null, detection: null }],
+      status: 'complete', requestedAt: at + 1000, firstPacketAt: at + startDelay - 100, firstFrameAt: at + startDelay,
+      endedAt: at + startDelay + seconds * 1000, duration: seconds,
+      size: (await media.fileSize(video)) + (await media.fileSize(thumb)),
+      video: `${id}.mp4`, thumb: `${id}.jpg`, width: 720, height: 720, hasAudio: true,
+      starred: false, error: null, stream: null,
+    });
   }
 }

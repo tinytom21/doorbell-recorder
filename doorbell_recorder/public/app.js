@@ -1,6 +1,8 @@
 // Doorbell history page. Plain JavaScript, no build step.
 // All URLs are relative so the page also works inside Home Assistant's sidebar.
 
+import { Timeline } from './timeline.js';
+
 const ICONS = {
   bell: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
   walk: 'M13.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM9.8 8.9L7 23h2.1l1.8-8 2.1 2v6h2v-7.5l-2.1-2 .6-3C14.8 12 16.8 13 19 13v-2c-1.9 0-3.5-1-4.3-2.4l-1-1.6c-.4-.6-1-1-1.7-1-.3 0-.5.1-.8.1L6 8.3V13h2V9.6l1.8-.7',
@@ -15,6 +17,13 @@ const ICONS = {
   right: 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
   noVideo: 'M21 6.5l-4 4V7c0-.55-.45-1-1-1H9.82L21 17.18V6.5zM3.27 2L2 3.27 4.73 6H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.21 0 .39-.08.54-.18L19.73 21 21 19.73 3.27 2z',
   warn: 'M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z',
+  calendar: 'M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V10h14v10zM9 14H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2zm-8 4H7v-2h2v2zm4 0h-2v-2h2v2zm4 0h-2v-2h2v2z',
+  play: 'M8 5v14l11-7z',
+  pause: 'M6 19h4V5H6v14zm8-14v14h4V5h-4z',
+  skipPrev: 'M6 6h2v12H6zm3.5 6l8.5 6V6z',
+  skipNext: 'M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z',
+  soundOn: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+  soundOff: 'M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z',
 };
 const icon = (name, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -96,6 +105,7 @@ const state = {
   status: null,
   viewerId: null,
   viewerPushed: false,
+  view: localStorage.getItem('doorbell-view') === 'list' ? 'list' : 'timeline',
 };
 /** @type {EventSource | undefined} Live updates from the recorder. */
 let source;
@@ -270,14 +280,24 @@ function renderList() {
 
 /* ---------------- Viewer ---------------- */
 
+/** An event from the list or the timeline (which holds every event, not just the pages loaded). */
+function findEvent(id) {
+  return state.events.get(id) || timeline.events.get(id);
+}
+/** The events the viewer's Newer/Older buttons step through. */
+function viewerList() {
+  if (state.view === 'timeline') return [...timeline.events.values()].sort((a, b) => b.eventAt - a.eventAt);
+  return sortedEvents();
+}
+
 function neighbours(id) {
-  const list = sortedEvents();
+  const list = viewerList();
   const i = list.findIndex((e) => e.id === id);
   return { newer: i > 0 ? list[i - 1] : null, older: i >= 0 && i < list.length - 1 ? list[i + 1] : null };
 }
 
 function openViewer(id, push = true) {
-  const ev = state.events.get(id);
+  const ev = findEvent(id);
   if (!ev) return;
   state.viewerId = id;
   if (push) {
@@ -308,7 +328,7 @@ function closeViewer(fromPop = false) {
 const canShareFiles = () => window.isSecureContext && typeof navigator.canShare === 'function';
 
 function renderViewer(fresh = false) {
-  const ev = state.events.get(state.viewerId);
+  const ev = findEvent(state.viewerId);
   const v = $('#viewer');
   if (!ev) {
     closeViewer();
@@ -373,7 +393,8 @@ function infoHtml(ev) {
 async function toggleStar(ev) {
   try {
     const updated = await api(`api/events/${ev.id}/star`, { json: { starred: !ev.starred } });
-    state.events.set(updated.id, updated);
+    if (state.events.has(updated.id) || matchesFilter(updated)) state.events.set(updated.id, updated);
+    timeline.upsertEvent(updated);
     renderViewer();
     renderList();
     toast(updated.starred ? 'Kept: it won’t be deleted automatically' : 'No longer kept');
@@ -414,6 +435,7 @@ async function deleteEvent(ev) {
     const { newer, older } = neighbours(ev.id);
     await api(`api/events/${ev.id}`, { method: 'DELETE', headers: { 'X-Requested-With': 'doorbell' } });
     state.events.delete(ev.id);
+    timeline.removeEvent(ev.id);
     renderList();
     const next = older || newer;
     if (next) openViewer(next.id, false);
@@ -427,7 +449,7 @@ async function deleteEvent(ev) {
 $('#viewer').addEventListener('click', (e) => {
   const btn = e.target.closest('button');
   if (!btn) return;
-  const ev = state.events.get(state.viewerId);
+  const ev = findEvent(state.viewerId);
   if (btn.dataset.seek !== undefined) {
     const video = $('#viewer video');
     if (video) {
@@ -468,8 +490,16 @@ function renderSheet() {
     )
     .join('');
   const st = s.storage;
-  const pct = Math.min(100, Math.round((st.bytes / st.maxBytes) * 100));
+  const snapBytes = st.snapshots?.bytes || 0;
+  const pct = Math.min(100, Math.round(((st.bytes + snapBytes) / st.maxBytes) * 100));
   const set = s.settings;
+  const cam0 = (ring.cameras || [])[0];
+  let snapText = 'Off';
+  if (set.snapshotMinutes) {
+    snapText = set.snapshotMinutes === 60 ? 'Every hour' : `Every ${set.snapshotMinutes} min`;
+    if (cam0?.lastSnapshotAt) snapText += ` · last ${fmtTime.format(new Date(cam0.lastSnapshotAt))}`;
+    else if (cam0?.snapshotError) snapText += ' · last one failed';
+  }
   sheet.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Settings and status">
     <div class="grabber"></div>
     <h2>Status</h2>
@@ -481,7 +511,8 @@ function renderSheet() {
     <h3>Storage</h3>
     <div class="panel">
       <div class="kv"><span>Saved videos</span><span>${st.events}${st.kept ? ` (${st.kept} kept)` : ''}</span></div>
-      <div class="kv"><span>Space used</span><span>${sizeText(st.bytes)} of ${sizeText(st.maxBytes)}</span></div>
+      <div class="kv"><span>Space used</span><span>${sizeText(st.bytes + snapBytes)} of ${sizeText(st.maxBytes)}</span></div>
+      ${st.snapshots?.count ? `<div class="kv"><span>Snapshots</span><span>${st.snapshots.count} (${sizeText(snapBytes)})</span></div>` : ''}
       <div class="bar"><div style="width:${pct}%"></div></div>
       <div class="kv"><span>Deleted after</span><span>${st.retentionDays} days (unless kept)</span></div>
     </div>
@@ -490,7 +521,9 @@ function renderSheet() {
       <div class="kv"><span>Doorbell presses</span><span>${set.dingClipSeconds} s clips</span></div>
       <div class="kv"><span>Motion</span><span>${set.recordMotion ? `${set.motionClipSeconds} s clips` : 'Off'}</span></div>
       <div class="kv"><span>Sound</span><span>${set.recordAudio ? 'On' : 'Off'}</span></div>
+      <div class="kv"><span>Snapshots</span><span>${snapText}</span></div>
     </div>
+    ${set.snapshotMinutes && ring.state === 'connected' ? '<button type="button" class="wide-btn" data-act="snapshot">Take a snapshot now</button>' : ''}
     <p class="small">Change these in Home Assistant: Settings → Apps → Doorbell Recorder → Configuration. Version ${esc(s.version)}.</p>
     ${ring.state === 'needs-login' ? '' : '<button type="button" class="wide-btn danger" data-act="logout">Sign out of Ring</button>'}
     <button type="button" class="wide-btn" data-act="close-sheet">Done</button>
@@ -508,8 +541,24 @@ $('#sheet').addEventListener('click', async (e) => {
     $('#sheet').hidden = true;
     return;
   }
-  const act = e.target.closest('button')?.dataset.act;
+  const btn = e.target.closest('button');
+  const act = btn?.dataset.act;
   if (act === 'close-sheet') $('#sheet').hidden = true;
+  if (act === 'snapshot') {
+    btn.disabled = true;
+    btn.textContent = 'Taking a snapshot…';
+    try {
+      await api('api/snapshot', { json: {}, headers: { 'X-Requested-With': 'doorbell' } });
+      toast('Snapshot saved');
+      $('#sheet').hidden = true;
+      setView('timeline');
+      timeline.goLatest();
+    } catch (err) {
+      toast(err.message);
+      btn.disabled = false;
+      btn.textContent = 'Take a snapshot now';
+    }
+  }
   if (act === 'logout') {
     if (!confirm('Sign out of Ring? Recording stops until someone signs in again.')) return;
     try {
@@ -641,6 +690,39 @@ $('#pin').addEventListener('submit', async (e) => {
   }
 });
 
+/* ---------------- Timeline / list ---------------- */
+
+const timeline = new Timeline($('#timeline'), {
+  api,
+  icon,
+  esc,
+  dayLabel,
+  fmtTimeSec,
+  label,
+  toast,
+  openViewer: (id) => openViewer(id),
+});
+
+function setView(view) {
+  state.view = view;
+  localStorage.setItem('doorbell-view', view);
+  for (const b of document.querySelectorAll('.view-tab')) b.setAttribute('aria-selected', String(b.dataset.view === view));
+  const isList = view === 'list';
+  $('#list').hidden = !isList;
+  $('#sentinel').hidden = !isList;
+  $('#filters').hidden = !isList;
+  $('#timeline').hidden = isList;
+  document.body.classList.toggle('timeline-view', !isList);
+  if (isList) {
+    timeline.hide();
+    renderList();
+    loadMore();
+  } else {
+    timeline.show();
+  }
+}
+for (const b of document.querySelectorAll('.view-tab')) b.addEventListener('click', () => setView(b.dataset.view));
+
 /* ---------------- Wiring ---------------- */
 
 for (const b of document.querySelectorAll('.chip')) b.addEventListener('click', () => setFilter(b.dataset.filter));
@@ -660,7 +742,7 @@ $('#banners').addEventListener('click', async (e) => {
 });
 window.addEventListener('popstate', () => {
   const m = /^#e=(.+)$/.exec(location.hash);
-  if (m && state.events.has(m[1])) openViewer(m[1], false);
+  if (m && findEvent(m[1])) openViewer(m[1], false);
   else if (state.viewerId) closeViewer(true);
 });
 document.addEventListener('keydown', (e) => {
@@ -674,8 +756,9 @@ new IntersectionObserver((entries) => {
 }, { rootMargin: '600px' }).observe($('#sentinel'));
 
 function applyEvent(ev) {
-  const isNew = !state.events.has(ev.id);
+  const isNew = !state.events.has(ev.id) && !timeline.events.has(ev.id);
   state.events.set(ev.id, ev);
+  timeline.upsertEvent(ev);
   renderList();
   if (state.viewerId === ev.id) renderViewer();
   if (isNew && document.visibilityState === 'visible' && ev.status === 'recording') {
@@ -691,9 +774,11 @@ function connectStream() {
     renderStatus();
   });
   source.addEventListener('event', (e) => applyEvent(JSON.parse(e.data)));
+  source.addEventListener('snapshot', (e) => timeline.addSnapshot(JSON.parse(e.data)));
   source.addEventListener('removed', (e) => {
     const { id } = JSON.parse(e.data);
     state.events.delete(id);
+    timeline.removeEvent(id);
     renderList();
     if (state.viewerId === id) closeViewer();
   });
@@ -721,6 +806,8 @@ async function refresh() {
 /** Fetches the latest, and (re)opens the live-update stream if it isn't running. */
 async function sync() {
   const ok = await refresh();
+  // Catch up on anything missed while the phone was asleep.
+  if (ok && state.view === 'timeline') timeline.reload();
   if (ok && (!source || source.readyState === EventSource.CLOSED)) connectStream();
   return ok;
 }
@@ -729,15 +816,15 @@ async function sync() {
 async function openFromLink() {
   const m = /^#e=(.+)$/.exec(location.hash);
   if (!m) return;
-  if (!state.events.has(m[1])) {
+  if (!findEvent(m[1])) {
     try {
       const ev = await api(`api/events/${m[1]}`);
-      state.events.set(ev.id, ev);
+      timeline.events.set(ev.id, ev);
     } catch {
       // gone
     }
   }
-  if (state.events.has(m[1])) openViewer(m[1], false);
+  if (findEvent(m[1])) openViewer(m[1], false);
 }
 
 // Phones pause pages in the background: catch up when it comes back.
@@ -749,6 +836,6 @@ setInterval(() => {
 }, 30_000);
 
 (async () => {
-  renderList();
+  setView(state.view);
   if (await sync()) openFromLink();
 })();

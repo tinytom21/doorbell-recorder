@@ -76,15 +76,17 @@ export class CameraRecorder {
   /**
    * @param {{ camera: CameraLike, store: EventStore, config: Config,
    *           timing?: { noVideoTimeoutMs?: number, retryDelayMs?: number },
-   *           onClipDone?: (meta: EventMeta) => void }} opts
+   *           onClipDone?: (meta: EventMeta) => void, onClipStart?: () => void }} opts
    */
-  constructor({ camera, store, config, timing = {}, onClipDone }) {
+  constructor({ camera, store, config, timing = {}, onClipDone, onClipStart }) {
     this.camera = camera;
     this.store = store;
     this.config = config;
     this.noVideoTimeoutMs = timing.noVideoTimeoutMs ?? 25_000;
     this.retryDelayMs = timing.retryDelayMs ?? 1_500;
     this.onClipDone = onClipDone;
+    /** Called just before a clip asks for live view (a snapshot in progress gives way). */
+    this.onClipStart = onClipStart;
     /** @type {Clip | null} */
     this.active = null;
     /** @type {Set<Clip>} */
@@ -160,6 +162,7 @@ export class CameraRecorder {
       this.active.addMarker(marker);
       return;
     }
+    this.onClipStart?.();
     const clip = new Clip(this, marker);
     this.active = clip;
     this.running.add(clip);
@@ -393,7 +396,7 @@ class Clip {
  * @param {number} timeoutMs
  * @returns {Promise<SessionLike>}
  */
-function startLiveCallWithTimeout(camera, timeoutMs) {
+export function startLiveCallWithTimeout(camera, timeoutMs) {
   return new Promise((resolve, reject) => {
     let settled = false;
     const timer = setTimeout(() => {

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0
+
+- New: a **Timeline** like the Ring app's. Scroll sideways through the days. Doorbell presses (orange) and motion (blue) show as blocks, and a video plays when you stop on one. Between visitors you see the nearest snapshot. **Play** carries on through the snapshots and videos in order. The buttons jump to the previous or next visitor, pick a day, or go back to the latest. The old list is still there under **List**.
+- New: **snapshots**. Ring's Snapshot Capture needs a subscription, so the recorder now takes its own picture every hour (setting: **Snapshot every**, 0 turns it off). It asks Ring for a fresh snapshot first. If Ring won't give one, it takes the picture from about 3 seconds of live view instead, and remembers that for next time. Each one wakes the battery doorbell briefly, about as much as opening live view in the Ring app for a few seconds. A doorbell press or motion always comes first: a snapshot in progress stops at once.
+- Snapshots are kept as long as videos and are deleted with them. They may use up to a tenth of the storage limit (hourly is a few MB a day).
+- The status sheet shows when the last snapshot was taken, and has a **Take a snapshot now** button.
+- Demo mode starts with two days of made-up visits and snapshots, so there's something to scroll through.
+
 ## 1.1.1
 
 - Fixed: the first few seconds of a doorbell video could break up or freeze. Just after a doorbell press, Ring has been seen to restart the numbering of its video packets and to send a scatter of stray packets with unrelated numbers. The recorder now drops the strays and follows the new numbering from its first packet. Before, the video writer threw that first packet away, and with it the picture settings, so nothing showed properly until the next full picture.

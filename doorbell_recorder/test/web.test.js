@@ -11,6 +11,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { EventStore } from '../src/store.js';
+import { SnapshotStore } from '../src/snapshots.js';
 import { createWebServer, hostAllowed } from '../src/web.js';
 import { localParts } from '../src/util.js';
 import { tempConfig } from './helpers.js';
@@ -86,10 +87,28 @@ async function setup({ ringState = 'connected', env = {} } = {}) {
   await fsp.mkdir(config.dataDir, { recursive: true });
   await fsp.writeFile(path.join(config.dataDir, 'ring-token.json'), '{"refreshToken":"secret"}');
 
+  const snapshots = new SnapshotStore(config.recordingsDir);
+  await snapshots.init();
+  const snap = await snapshots.add(1, eventAt - 30 * 60_000, Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(600)]));
+  /** A stand-in snapshot taker. */
+  const taker = {
+    calls: 0,
+    method: 'ring',
+    lastAt: snap.at,
+    lastError: null,
+    isBusy: () => false,
+    async take() {
+      this.calls++;
+      return snapshots.add(1, Date.now(), Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(600)]));
+    },
+  };
+
   const ring = new FakeRing(ringState);
-  const web = createWebServer({ config, store, ring, recorders: new Map() });
+  const web = createWebServer({
+    config, store, ring, recorders: new Map(), snapshots, takers: new Map([[1, /** @type {any} */ (taker)]]),
+  });
   const port = await web.listen(0);
-  return { config, store, ring, web, port, meta };
+  return { config, store, ring, web, port, meta, snapshots, snap, taker };
 }
 
 test('serves the page and its files with security headers, and nothing else', async (t) => {
@@ -102,7 +121,7 @@ test('serves the page and its files with security headers, and nothing else', as
   assert.equal(page.headers['x-content-type-options'], 'nosniff');
   assert.match(String(page.headers['content-security-policy']), /script-src 'self'/);
 
-  for (const asset of ['app.js', 'app.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png']) {
+  for (const asset of ['app.js', 'timeline.js', 'app.css', 'manifest.webmanifest', 'icon.svg', 'icon-192.png']) {
     assert.equal((await request(port, { path: `/${asset}` })).status, 200, asset);
   }
   for (const bad of ['/package.json', '/src/config.js', '/../package.json', '/%2e%2e/package.json', '/public/app.js', '/.env']) {
@@ -305,14 +324,15 @@ test('live updates: the page gets the status at once, then each change', async (
 });
 
 test('with a PIN set, videos and the API need the PIN once per phone', async (t) => {
-  const { web, port, meta, config, store } = await setup({ env: { PAGE_PIN: '4321' } });
+  const { web, port, meta, config, store, snap } = await setup({ env: { PAGE_PIN: '4321' } });
   t.after(() => web.close());
   const clip = `/clips/${meta.day}/${meta.video}`;
+  const picture = `/snaps/${snap.day}/${snap.file}`;
 
   assert.equal((await request(port, { path: '/' })).status, 200, 'the page itself loads, so it can ask for the PIN');
   assert.equal((await request(port, { path: '/app.js' })).status, 200);
   assert.equal((await request(port, { path: '/api/health' })).status, 200, 'health check for the watchdog');
-  for (const p of ['/api/status', '/api/events', clip, '/api/stream']) {
+  for (const p of ['/api/status', '/api/events', clip, '/api/stream', '/api/timeline', picture]) {
     const r = await request(port, { path: p });
     assert.equal(r.status, 401, p);
     assert.equal(r.json().needPin, true, p);
@@ -357,4 +377,40 @@ test('too many wrong PINs are refused for a while', async (t) => {
   const locked = await request(port, { method: 'POST', path: '/api/pin', headers: json, body: '{"pin":"24680"}' });
   assert.equal(locked.status, 429, 'even the right PIN waits until the lock-out ends');
   assert.match(locked.json().error, /Wait 15 minutes/);
+});
+
+test('the timeline gets every event and snapshot in one go, and only real snapshot files are served', async (t) => {
+  const { web, port, meta, snap, taker } = await setup();
+  t.after(() => web.close());
+  const tl = (await request(port, { path: '/api/timeline' })).json();
+  assert.deepEqual(tl.events.map((/** @type {any} */ e) => e.id), [meta.id]);
+  assert.deepEqual(tl.snapshots, [{ at: snap.at, cameraId: 1, url: `snaps/${snap.day}/${snap.file}` }]);
+  assert.equal(tl.snapshotMinutes, 60);
+  assert.equal((await request(port, { path: `/api/timeline?from=${meta.eventAt + 1}` })).json().events.length, 0);
+
+  const img = await request(port, { path: `/${tl.snapshots[0].url}` });
+  assert.equal(img.status, 200);
+  assert.equal(img.headers['content-type'], 'image/jpeg');
+  for (const bad of [
+    `/snaps/${snap.day}/1-1.jpg`,
+    `/snaps/2001-01-01/${snap.file}`,
+    `/snaps/${snap.day}/..%2F..%2Fdata%2Fring-token.json`,
+    `/snaps/../data/ring-token.json`,
+    `/snaps/${snap.day}/.${snap.file}.tmp`,
+  ]) {
+    assert.equal((await request(port, { path: bad })).status, 404, bad);
+  }
+
+  const status = (await request(port, { path: '/api/status' })).json();
+  assert.equal(status.storage.snapshots.count, 1);
+  assert.equal(status.settings.snapshotMinutes, 60);
+  assert.equal(status.ring.cameras[0].lastSnapshotAt, snap.at);
+
+  // Taking one now needs the app's own header, like deleting.
+  const json = { 'Content-Type': 'application/json' };
+  assert.equal((await request(port, { method: 'POST', path: '/api/snapshot', headers: json, body: '{}' })).status, 403);
+  const made = await request(port, { method: 'POST', path: '/api/snapshot', headers: { ...json, 'X-Requested-With': 'doorbell' }, body: '{}' });
+  assert.equal(made.status, 200);
+  assert.equal(taker.calls, 1);
+  assert.match(made.json().url, /^snaps\/\d{4}-\d{2}-\d{2}\/\d+-1\.jpg$/);
 });
